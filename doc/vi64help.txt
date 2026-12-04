@@ -1,0 +1,62 @@
+vi64 v1 quick reference
+{ESC} (back arrow) = esc. cursor keys move.
+
+starting
+  load"vi64",8 : run    then type a name
+  #12 name     use drive 12
+  3:name       partition 3, //dir/:name
+  @s:x  @i     disk command (@ = status)
+
+moving
+  h j k l, cursor keys, space, del
+  w b e  W B E     words
+  0 home  {UP}  $    line start/text/end
+  G gg nG :n :$    lines
+  H M L            screen top/mid/bottom
+  + - return       next/prev line
+  f F t T x  ; ,   find char in line
+  ctrl+ f b d u e y   scroll
+
+editing
+  i a I A o O R    insert / replace
+  x X D C s S J r   {POUND} toggles case
+  d c y + motion, dd cc yy, counts
+  p P              put
+  u  ctrl+r        undo / redo
+  .                repeat last change
+
+search / replace
+  /text ?text n N * #
+  :s/old/new/g  :%s/old/new/g
+
+files
+  :w   writes "@:name"  :w other
+  :q :q! :wq :x ZZ ZQ
+  :e name  :e! (reload the seq file)
+  :@cmd  close the file (edits kept),
+         then send cmd to the drive
+
+insert mode
+  {ESC} ends, del = backspace,
+  return splits the line.
+  every other key is stored as typed:
+  colours, rvs on/off, clr, f-keys...
+  ctrl+v key  store any key literally
+  ctrl+v 065  store byte 65 (decimal)
+  ctrl+v x41  store byte $41
+
+the edit state lives in name.vr (rel).
+it is saved each time you are back in
+command mode (* flashes top left).
+quitting keeps it; :w writes the seq.
+top bar: blocks free on the disk (read
+at open, :w and every 5 minutes), file
+name, ram % = share of the line index
+(11557 lines) in use. bottom line:
+n left = lines you can still add.
+
+with an reu: half read, half write
+cache. changes reach the disk after 2 s
+with no key. top bar: reu n = free
+write slots (full number: all on disk).
+: , :w, :q and :e write them first.
