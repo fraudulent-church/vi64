@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 """REU tests: detection, read cache, write-behind, ':' flush, collisions,
 full queue, discard, power cuts during write-behind."""
 import sys, os, copy, random, time
@@ -40,7 +58,7 @@ def cur_buffer(e, d):
 
 def cap(e):
     """write-cache capacity: write slots, at most the queue length"""
-    return min(e.peek('wslots', 2), e.sym['RINGN'])
+    return min(e.peek('write_slots', 2), e.sym['QUEUE_SIZE'])
 
 def shown_free(e):
     """the n of "reu n" in the top bar"""
@@ -53,12 +71,12 @@ def lines(n, fmt='line %d\r'):
 def t_detect():
     for kb, half in [(None, 0), (64, 0), (128, 1), (256, 2), (512, 4), (1024, 8), (16384, 128)]:
         e = Ed(Drive(), reu=kb * K if kb else None)
-        eq(e.peek('halfb') if kb else 0, half, 'detect %sK' % kb)
-        eq(e.peek('cslots'), e.sym['TOTSLOTS'] - (e.sym['REUPAGES'] if half else 0), 'cache slots %sK' % kb)
+        eq(e.peek('reu_half_banks') if kb else 0, half, 'detect %sK' % kb)
+        eq(e.peek('cache_slots'), e.sym['CACHE_AREA_SLOTS'] - (e.sym['REU_CODE_PAGES'] if half else 0), 'cache slots %sK' % kb)
         if not half:
-            eq(e.peek('cslots'), 24, 'no REU: the driver pages are cache')
+            eq(e.peek('cache_slots'), e.sym['CACHE_AREA_SLOTS'], 'no REU: the driver pages are cache')
         if half:
-            check(e.peek('cbase') == (e.sym['CREG'] >> 8) + e.sym['REUPAGES'], 'cache after the REU code')
+            check(e.peek('cache_base') == (e.sym['CACHE_AREA'] >> 8) + e.sym['REU_CODE_PAGES'], 'cache after the REU code')
             check(('reu %dk' % kb) in e.screen()[12], 'banner: ' + e.screen()[12])
         else:
             check('no reu' in e.screen()[12], 'no reu banner: ' + e.screen()[12])
@@ -74,7 +92,7 @@ def t_write_behind():
     eq(pending(e), 0, 'queue drained after a pause')
     eq(shown_free(e), cap(e), 'header back at the full number')
     check(d.stats['rel_writes'] - w0 > 0, 'records written during the pause')
-    eq(d.files[NAME('t.vr')].records[0][13], 1, 'header clean on disk after the drain')
+    eq(d.files[NAME('t.vr')].records[0][e.sym['HEADER_CLEAN']], 1, 'header clean on disk after the drain')
     disk, e2 = disk_buffer(d)
     eq(disk, cur_buffer(e, d), 'disk holds the buffer after the pause')
     check('unclean' not in e2.status(), 'clean: ' + e2.status())
@@ -114,7 +132,7 @@ def t_key_stops_drain():
         e.keys('')
     d.write_record = orig
     check(cnt[0] <= 4, 'drain stopped at the key (%d writes)' % cnt[0])
-    eq(e.peek('curline', 2), 1, 'key handled')
+    eq(e.peek('cursor_line', 2), 1, 'key handled')
     check(pending(e) > n0 - 5, 'rest still waiting: %d' % pending(e))
     settle(e)
     eq(pending(e), 0, 'drained on the next pause')
@@ -167,13 +185,13 @@ def t_key_in_buffer():
     m.idle_limit = 500
     for _ in range(400):
         e.keys('')
-        if e.peek('curline', 2) == 1:
+        if e.peek('cursor_line', 2) == 1:
             break
     m.idle_limit = 3000
     d.open = orig_open
     d.write_record = orig_wr
     eq(d.stats['dir_reads'], 2, 'free blocks read during the pause')
-    eq(e.peek('curline', 2), 1, 'key handled')
+    eq(e.peek('cursor_line', 2), 1, 'key handled')
     eq(bad, [], 'no record written while the key waited')
     check(pending(e) >= n0, 'nothing drained: %d of %d waiting' % (pending(e), n0))
 
@@ -288,7 +306,7 @@ def t_stale_code():
     e.sym = harness.load_syms()
     prg = open(os.path.join(harness.ROOT, 'out/vi64.prg'), 'rb').read()
     e.m.load_prg(prg)
-    e.m.mem[e.sym['CREG']] = 0           # REU code overwritten (old cache data)
+    e.m.mem[e.sym['CACHE_AREA']] = 0           # REU code overwritten (old cache data)
     e.exited = False
     from c64sim import Idle
     try:
@@ -318,7 +336,7 @@ def t_power_cuts():
                 d2 = copy.deepcopy(d)
                 e2 = Ed(d2, reu=None)
                 e2.open('t')
-                check(e2.peek('havefile') == 1, 'seed %d: disk opens after a cut mid drain' % seed)
+                check(e2.peek('have_file') == 1, 'seed %d: disk opens after a cut mid drain' % seed)
                 invariants(e2, 'seed %d cut' % seed)
         invariants(e, 'seed %d' % seed)
 

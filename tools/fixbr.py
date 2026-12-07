@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 import subprocess, re, sys
 files = ['src/a_core.asm','src/b_store.asm','src/c_files.asm','src/d_normal.asm','src/e_ex.asm']
 inv = {'beq':'bne','bne':'beq','bcc':'bcs','bcs':'bcc','bmi':'bpl','bpl':'bmi','bvc':'bvs','bvs':'bvc'}

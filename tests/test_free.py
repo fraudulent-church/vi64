@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 """Free disk blocks in the header: read at open, after :w and every
 5 minutes of the jiffy clock (at a pause)."""
 import sys, os, time
@@ -124,7 +142,7 @@ def t_failure():
     e, d = mk(drive=d)
     h = e.m.screen_plain(0)
     check(h.startswith(' ? free  t '), 'failed read shows ?: %r' % h)
-    eq(e.peek('havefile'), 1, 'file opened anyway')
+    eq(e.peek('have_file'), 1, 'file opened anyway')
     eq(e.m.lfs.get(4), None, 'directory file closed after a failed read')
     set_ti(e, ti(e) + FIVE_MIN)
     pause(e)
@@ -187,7 +205,7 @@ def t_reu_drain_and_read():
     set_ti(e, ti(e) + FIVE_MIN)
     settle(e)
     eq(d.stats['dir_reads'], 2, 'read during the pause')
-    eq(e.peek('rcount', 2), 0, 'write-behind finished')
+    eq(e.peek('queue_count', 2), 0, 'write-behind finished')
     e.keys(':q!{ret}')
     check(e.exited, 'quits')
     e2 = Ed(d, reu=None)

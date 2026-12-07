@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 """'@' disk commands with no file open: at the file prompt, and ':@' in
 a session, which writes everything to the cache, closes the file and goes
 to the file prompt first."""
@@ -28,7 +46,7 @@ def cmds(d):
     return [l[1] for l in d.log if l[0] == 'cmd' and l[1][:1] != b'P']
 
 def at_prompt(e):
-    return e.peek('havefile') == 0 and e.screen()[24].startswith('file:')
+    return e.peek('have_file') == 0 and e.screen()[24].startswith('file:')
 
 def row22(e):
     return e.screen()[22]
@@ -66,7 +84,7 @@ def t_prompt_command():
     e.keys('@' + long + '{ret}')
     eq(len(cmds(d)[-1]), len(long), 'long command sent whole')
     e.keys('t{ret}')
-    eq(e.peek('havefile'), 1, 'a file name still opens the file')
+    eq(e.peek('have_file'), 1, 'a file name still opens the file')
     eq(e.rows(1)[0], 'one', 'file shown')
 
 def t_prompt_other_drive():
@@ -106,7 +124,7 @@ def t_session_closes_first():
         check(row22(e).startswith('01,FILES SCRATCHED'), 'status: %r' % row22(e))
         eq(e.m.lfs.get(2), None, 'REL file closed')
         e.keys('t{ret}')
-        eq(e.peek('curline', 2), 39, 'cursor back')
+        eq(e.peek('cursor_line', 2), 39, 'cursor back')
         check('+' in e.status(), 'still marked modified: %r' % e.status())
         e.keys(':w{ret}')
         eq(d.files[NAME('t')].data, want, ':w after reopening (reu %s)' % reu)
@@ -170,8 +188,10 @@ def t_cache_unwritable():
     e.keys('x')
     n = len(cmds(d))
     d.wp = True
-    e.keys(':@i{ret}')
-    eq(e.peek('havefile'), 1, 'still editing')
+    e.keys(':')                 # ':' writes what waits first: refused, the error shows
+    check(e.status().startswith('26,WRITE PROTECT ON'), 'error shown: %r' % e.status())
+    e.keys(':@i{ret}')          # a second ':' opens anyway; ':@' is refused
+    eq(e.peek('have_file'), 1, 'still editing')
     check(e.status().startswith('26,WRITE PROTECT ON'), 'error shown: %r' % e.status())
     eq(cmds(d)[n:], [], 'command not sent')
     d.wp = False

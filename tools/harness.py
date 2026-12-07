@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 import sys, os, re
 sys.path.insert(0, os.path.dirname(__file__))
 from c64sim import C64, Drive, Idle, Halt, CPUError, A2P
@@ -5,7 +23,7 @@ from c64sim import C64, Drive, Idle, Halt, CPUError, A2P
 DEFAULT_REU = [int(os.environ.get('VI64_REU', '0')) or None]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPECIAL = {'esc': 0x5f, 'ret': 0x0d, 'del': 0x14, 'up': 0x91, 'down': 0x11, 'left': 0x9d,
-           'right': 0x1d, 'home': 0x13, 'pound': 0x5c, 'stop': 'STOP', 'inst': 0x94,
+           'right': 0x1d, 'home': 0x13, 'pound': 0x5c, 'stop': 'KERNAL_STOP', 'inst': 0x94,
            'clr': 0x93, 'arrow': 0x5e, 'sret': 0x8d, 'f1': 0x85}
 
 def parse_keys(s):
@@ -69,10 +87,10 @@ class Ed:
         # hide the blinking cursor: put back the char under it
         m = self.m
         save = None
-        cp = m.mem[self.sym['cptr']] | (m.mem[self.sym['cptr'] + 1] << 8)
+        cp = m.mem[self.sym['cursor_ptr']] | (m.mem[self.sym['cursor_ptr'] + 1] << 8)
         if 0x400 <= cp < 0x7e8:
             save = m.mem[cp]
-            m.mem[cp] = m.mem[self.sym['curunder']]
+            m.mem[cp] = m.mem[self.sym['char_under_cursor']]
         lines = m.screen_lines()
         if save is not None:
             m.mem[cp] = save
@@ -101,10 +119,9 @@ def reu_active(e):
     return bool(e.m.reu is not None and e.peek('reu_on'))
 
 def settle(e, max_rounds=400):
-    """the user pauses: let the write-behind drain everything.
+    """the user pauses: let the write-behind drain everything (the REU's
+    queue, or without an REU the lines waiting in the cache and the rest).
     (bursts of ~0.5 s idle each, until nothing is waiting)"""
-    if not reu_active(e):
-        return
     for _ in range(max_rounds):
         if pending(e) == 0:
             break
@@ -113,7 +130,16 @@ def settle(e, max_rounds=400):
     e.m.idle_limit = 3000
 
 def pending(e):
-    return e.peek('rcount', 2) + e.peek('hdrdirty')
+    """what waits to be written to the disk"""
+    if reu_active(e):
+        return e.peek('queue_count', 2) + e.peek('header_dirty')
+    if not e.peek('have_file'):
+        return 0
+    n = e.peek('cache_slots')
+    dirty = sum(1 for b in e.m.mem[e.sym['cache_dirty']:e.sym['cache_dirty'] + n] if b)
+    if e.peek('sync_failed') or e.peek('mode') != e.sym['MODE_NORMAL']:
+        return dirty            # (the rest waits for normal mode)
+    return dirty + e.peek('need_sync') + e.peek('line_buf_dirty')
 
 def jiffies(e):
     m = e.m.mem

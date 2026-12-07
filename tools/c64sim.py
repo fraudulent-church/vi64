@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 """c64sim - minimal C64 + CBM DOS simulator for testing machine-code programs.
 
 6502 core (documented opcodes), KERNAL jump-table traps, keyboard queue,
@@ -58,6 +76,8 @@ class Drive:
         self.dir_fail = False      # True: "$" opens fail (70, no channel)
         self.busy = 0              # bus requests left that find no device (reset)
         self.full = False          # True: a REL file cannot grow (72, disk full)
+        self.enforce_space = False # True: files cannot grow past total_blocks (72, disk full)
+        self.max_rel_blocks = None # 720 for a 1571: a REL file's data blocks (52, file too large)
         self.wp = False            # True: REL writes fail (26, write protect on)
         self.reset_attempts = 3
         self.diskname = b'VI64 TEST DISK'
@@ -142,7 +162,7 @@ class Drive:
             n = self.blocks(f)
             pad = b' ' * (3 - len(str(n)))
             q = b'"' + name + b'"'
-            line(n, pad + q.ljust(18) + f.type.lower().encode())
+            line(n, pad + q.ljust(18) + f.type.encode())   # SEQ, REL: unshifted letters
         self.last_free = self.free_blocks()
         line(self.last_free, b'blocks free.'.upper().ljust(25))
         out.extend(b'\x00\x00')
@@ -224,6 +244,10 @@ class Drive:
             if not data:
                 data = b'\r'
             nf = DFile(c.ftype, data)
+            # the new file is written before the old one goes: both need room
+            if self.enforce_space and self.blocks(nf) > self.free_blocks():
+                self.set_err(72, b'disk full')
+                return
             self.files[c.name] = nf
         if c.kind == 'REL':
             self.flush_rel(c)
@@ -298,6 +322,13 @@ class Drive:
             self.set_err(52, b'file too large'); return
         if self.full and c.rec > len(f.records):
             self.set_err(72, b'disk full'); return
+        if self.max_rel_blocks and (c.rec * f.reclen + 253) // 254 > self.max_rel_blocks:
+            self.set_err(52, b'file too large'); return
+        if self.enforce_space and c.rec > len(f.records):
+            nblocks = (c.rec * f.reclen + 253) // 254
+            grown = nblocks + (nblocks + 119) // 120
+            if grown - self.blocks(f) > self.free_blocks():
+                self.set_err(72, b'disk full'); return
         if self.wp:
             self.set_err(26, b'write protect on'); return
         while len(f.records) < c.rec:
@@ -418,6 +449,7 @@ class C64:
         self.keys = []
         self.empty_getin = 0
         self.drive = drive or Drive()
+        self.extra_drives = {}
         self.lfs = {}        # lfn -> (dev, sa)
         self.inp = None      # lfn or None (keyboard)
         self.out = None
@@ -433,6 +465,12 @@ class C64:
         # go to the RAM underneath (kept in self.hiram)
         self.hiram = bytearray(0x2000)
         self.kernal_in = True
+        # I/O at $D000 while HIRAM or LORAM is set; with both clear the RAM
+        # underneath shows instead (reads and writes). The area not shown is
+        # kept in self.ioram (RAM) or self.ioimg (the I/O registers).
+        self.ioram = bytearray(0x1000)
+        self.ioimg = None
+        self.io_in = True
         self.mem[0xe000:0x10000] = bytes([ROM_BYTE]) * 0x2000
         # open I/O2 area reads as $FF unless a REU answers
         self.mem[0xdf00:0xe000] = b'\xff' * 0x100
@@ -458,6 +496,15 @@ class C64:
         v &= 0xff
         if a == 1:
             self.mem[1] = v
+            io = bool(v & 3)
+            if io != self.io_in:
+                if io:
+                    self.ioram[:] = self.mem[0xd000:0xe000]
+                    self.mem[0xd000:0xe000] = self.ioimg
+                else:
+                    self.ioimg = bytes(self.mem[0xd000:0xe000])
+                    self.mem[0xd000:0xe000] = self.ioram
+                self.io_in = io
             vis = bool(v & 2)
             if vis != self.kernal_in:
                 if vis:
@@ -467,7 +514,7 @@ class C64:
                     self.mem[0xe000:0x10000] = self.hiram
                 self.kernal_in = vis
             return
-        if 0xdf00 <= a < 0xe000:
+        if 0xdf00 <= a < 0xe000 and self.io_in:
             if self.reu is not None and a <= 0xdf0a:
                 self.reu_write(a - 0xdf00, v)
             return
@@ -481,6 +528,18 @@ class C64:
 
     def c64_read(self, a):
         return self.mem[a]
+
+    def under_io(self, a, n):
+        """n bytes of the RAM under the I/O area from address a."""
+        if self.io_in:
+            return bytes(self.ioram[a - 0xd000:a - 0xd000 + n])
+        return bytes(self.mem[a:a + n])
+
+    def under_kernal(self, a, n):
+        """n bytes of the RAM under the KERNAL ROM from address a."""
+        if self.kernal_in:
+            return bytes(self.hiram[a - 0xe000:a - 0xe000 + n])
+        return bytes(self.mem[a:a + n])
 
     def reu_write(self, r, v):
         regs = self.reu_regs
@@ -655,10 +714,22 @@ class C64:
         ln = self.a; p = self.x | (self.y << 8)
         self.setnam = bytes(self.mem[p:p + ln])
 
+    # more than one drive on the bus: self.drive is the first, add_drive()
+    # puts others on it; everything is routed by device number
+    def add_drive(self, d):
+        self.extra_drives[d.dev] = d
+        return d
+
+    def drv(self, dev):
+        if dev == self.drive.dev:
+            return self.drive
+        return self.extra_drives.get(dev)
+
     def busy(self, dev):
         """the drive is resetting: no answer on the bus"""
-        if dev == self.drive.dev and self.drive.busy > 0:
-            self.drive.busy -= 1
+        d = self.drv(dev)
+        if d is not None and d.busy > 0:
+            d.busy -= 1
             self.mem[0x90] |= 0x80
             self.a = 5; self.c = 1
             return True
@@ -677,13 +748,13 @@ class C64:
                 return
         if dev >= 4:
             self.mem[0x90] = 0
-            if dev != self.drive.dev:
+            if self.drv(dev) is None:
                 if self.setnam:
                     self.mem[0x90] = 0x80
                     self.a = 5; self.c = 1; return
             self.lfs[lfn] = (dev, sa)
-            if dev == self.drive.dev and (self.setnam or sa == 15):
-                self.drive.open(sa, self.setnam)
+            if self.drv(dev) is not None and (self.setnam or sa == 15):
+                self.drv(dev).open(sa, self.setnam)
         else:
             self.lfs[lfn] = (dev, sa)
         self.c = 0
@@ -691,15 +762,15 @@ class C64:
     def k_close(self):
         lfn = self.a
         f = self.lfs.pop(lfn, None)
-        if f and f[0] == self.drive.dev:
-            self.drive.close(f[1])
+        if f and self.drv(f[0]) is not None:
+            self.drv(f[0]).close(f[1])
         self.c = 0
 
     def k_chkin(self):
         f = self.lfs.get(self.x)
         if f is None:
             self.a = 3; self.c = 1; return
-        if f[0] >= 4 and f[0] != self.drive.dev:
+        if f[0] >= 4 and self.drv(f[0]) is None:
             self.mem[0x90] |= 0x80; self.a = 5; self.c = 1; return
         if self.busy(f[0]):
             return
@@ -709,7 +780,7 @@ class C64:
         f = self.lfs.get(self.x)
         if f is None:
             self.a = 3; self.c = 1; return
-        if f[0] >= 4 and f[0] != self.drive.dev:
+        if f[0] >= 4 and self.drv(f[0]) is None:
             self.mem[0x90] |= 0x80; self.a = 5; self.c = 1; return
         if self.busy(f[0]):
             return
@@ -718,8 +789,8 @@ class C64:
     def k_clrchn(self):
         if self.out is not None:
             dev, sa = self.lfs.get(self.out, (0, 0))
-            if dev == self.drive.dev:
-                self.drive.unlisten(sa)
+            if self.drv(dev) is not None:
+                self.drv(dev).unlisten(sa)
         self.out = None
         self.inp = None
 
@@ -729,7 +800,7 @@ class C64:
         dev, sa = self.lfs[self.inp]
         if self.mem[0x90] != 0:
             self.a = 0x0d; self.c = 0; self.nz(self.a); return
-        b, eoi, to = self.drive.talk_byte(sa)
+        b, eoi, to = self.drv(dev).talk_byte(sa)
         st = 0
         if eoi: st |= 0x40
         if to: st |= 0x02
@@ -741,7 +812,7 @@ class C64:
             self.screen_out(self.a)
         else:
             dev, sa = self.lfs[self.out]
-            if not self.drive.listen_byte(sa, self.a):
+            if not self.drv(dev).listen_byte(sa, self.a):
                 pass
         self.c = 0
 
@@ -799,6 +870,10 @@ class C64:
             self.lowercase = False
         elif ch == 0x0d:
             self.scr_cursor = (self.scr_cursor // 40 + 1) * 40
+        elif ch == 0x14:
+            if self.scr_cursor > 0:
+                self.scr_cursor -= 1
+                self.mem[0x400 + self.scr_cursor] = 0x20
         elif ch in (0x08, 0x09, 0x12, 0x92):
             pass
         else:

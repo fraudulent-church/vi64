@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 import sys, os, random
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tools'))
 sys.path.insert(0, os.path.dirname(__file__))
@@ -49,14 +67,14 @@ def run(seed, steps=90):
     # state before quitting, as written by :w to a scratch name
     e.keys(':w before{ret}')
     before = d.files[NAME('before')].data
-    cur = (e.peek('curline', 2), e.peek('curcol'))
+    cur = (e.peek('cursor_line', 2), e.peek('cursor_col'))
     e.keys(':q!{ret}')
     check(e.exited, 'seed %d :q!' % seed)
     e2 = Ed(d)
     e2.open('f')
     e2.keys(':w after{ret}')
     eq(d.files[NAME('after')].data, before, 'seed %d: cached state survives quit/reopen' % seed)
-    eq((e2.peek('curline', 2), e2.peek('curcol')), cur, 'seed %d: cursor restored' % seed)
+    eq((e2.peek('cursor_line', 2), e2.peek('cursor_col')), cur, 'seed %d: cursor restored' % seed)
     invariants(e2, 'seed %d reopen' % seed)
     check('unclean' not in e2.status(), 'seed %d: clean after quit' % seed)
 

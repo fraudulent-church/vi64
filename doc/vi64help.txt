@@ -46,17 +46,18 @@ insert mode
   ctrl+v x41  store byte $41
 
 the edit state lives in name.vr (rel).
-it is saved each time you are back in
-command mode (* flashes top left).
+it is saved when you pause for 2 s
+(* flashes top left), and by : , :q, :e.
 quitting keeps it; :w writes the seq.
 top bar: blocks free on the disk (read
 at open, :w and every 5 minutes), file
 name, ram % = share of the line index
-(11557 lines) in use. bottom line:
+(11380 lines) in use. bottom line:
 n left = lines you can still add.
 
 with an reu: half read, half write
-cache. changes reach the disk after 2 s
-with no key. top bar: reu n = free
-write slots (full number: all on disk).
-: , :w, :q and :e write them first.
+cache. top bar: reu n = free write
+slots (full number: all on disk).
+
+free software: gnu gpl v3 or later,
+no warranty. see copying in the source.

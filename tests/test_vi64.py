@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 import sys, os, random
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tools'))
 from harness import Ed, parse_keys
@@ -140,14 +158,14 @@ def t_yank_put():
 def t_counts_and_motions():
     e, d = mk('0 1 2 3 4 5 6 7 8 9\r')
     e.keys('3w')
-    eq(e.peek('curcol'), 6, '3w column')
+    eq(e.peek('cursor_col'), 6, '3w column')
     e.keys('d2w')
     write(e)
     eq(saved(d), P('0 1 2 5 6 7 8 9\r'), 'd2w')
     e.keys('$')
-    eq(e.peek('curcol'), 14, '$ column')
+    eq(e.peek('cursor_col'), 14, '$ column')
     e.keys('0f5')
-    eq(e.peek('curcol'), 6, 'f5')
+    eq(e.peek('cursor_col'), 6, 'f5')
     e.keys('dt8')
     write(e)
     eq(saved(d), P('0 1 2 8 9\r'), 'dt8')
@@ -212,18 +230,18 @@ def t_replace_mode():
 def t_search():
     e, d = mk('foo\rbar\rbaz foo\rqux\r')
     e.keys('/foo{ret}')
-    eq((e.peek('curline', 2), e.peek('curcol')), (2, 4), '/foo')
+    eq((e.peek('cursor_line', 2), e.peek('cursor_col')), (2, 4), '/foo')
     e.keys('n')
-    eq((e.peek('curline', 2), e.peek('curcol')), (0, 0), 'n wraps')
+    eq((e.peek('cursor_line', 2), e.peek('cursor_col')), (0, 0), 'n wraps')
     check('bottom' in e.status(), 'wrap message: ' + e.status())
     e.keys('?ba{ret}')
-    eq((e.peek('curline', 2), e.peek('curcol')), (2, 0), '?ba wraps backward')
+    eq((e.peek('cursor_line', 2), e.peek('cursor_col')), (2, 0), '?ba wraps backward')
     e.keys('N')
-    eq((e.peek('curline', 2), e.peek('curcol')), (1, 0), 'N (forward after ?)')
+    eq((e.peek('cursor_line', 2), e.peek('cursor_col')), (1, 0), 'N (forward after ?)')
     e.keys('/nothere{ret}')
     check('not found' in e.status(), 'not found msg: ' + e.status())
     e.keys('G*')
-    eq(e.peek('curline', 2), 3, '* on unique word stays')
+    eq(e.peek('cursor_line', 2), 3, '* on unique word stays')
 
 def t_substitute():
     e, d = mk('a cat and a cat\rcat\rdog\r')
@@ -256,7 +274,7 @@ def t_persistence():
     e2.open('notes')
     eq(e2.rows(4), ['line one', 'line twochanged', 'added', '-'], 'state restored from rel')
     check('[modified]' in e2.status(), 'modified flag restored: ' + e2.status())
-    eq(e2.peek('curline', 2), 2, 'cursor line restored')
+    eq(e2.peek('cursor_line', 2), 2, 'cursor line restored')
     e2.keys('ZZ')
     check(e2.exited, 'ZZ exits')
     eq(d.files[NAME('notes')].data, P('line one\rline twochanged\radded\r'), 'ZZ writes')
@@ -292,7 +310,7 @@ def t_long_lines():
     write(e)
     eq(saved(d), P(text), 'long line round trip (split in 252 byte pieces)')
     e.keys('j$')
-    eq(e.peek('leftcol') > 0, True, 'horizontal scroll at end of long piece')
+    eq(e.peek('left_col') > 0, True, 'horizontal scroll at end of long piece')
     e2, d2 = mk('x' * 252 + '\ry')
     write(e2)
     eq(saved(d2), P('x' * 252 + '\ry'), 'exactly 252 chars then CR')
@@ -321,14 +339,14 @@ def t_large_file():
     e, d = mk(text)
     check('3000 lines' in e.status(), 'large file message: ' + e.status())
     e.keys('G')
-    eq(e.peek('curline', 2), n - 1, 'G to last line')
+    eq(e.peek('cursor_line', 2), n - 1, 'G to last line')
     eq(e.rows()[-1], 'line 2999', 'last line shown at bottom')
     e.keys('1500G')
     eq(e.rows()[11], 'line 1499', '1500G centers the line')
     e.keys('dd')
     e.keys('ggOfirst{esc}')
     e.keys('/line 2500{ret}')
-    eq(e.peek('curline', 2), 2500, 'search far forward')
+    eq(e.peek('cursor_line', 2), 2500, 'search far forward')
     write(e)
     exp = 'first\r' + ''.join('line %d\r' % i for i in range(n) if i != 1499)
     eq(saved(d), P(exp), 'large file edits saved')
@@ -336,29 +354,43 @@ def t_large_file():
     check(e.exited, ':q after :w exits')
     e2 = Ed(d)
     e2.open('t')
-    eq(e2.peek('curline', 2), 2500, 'cursor restored in large file')
+    eq(e2.peek('cursor_line', 2), 2500, 'cursor restored in large file')
     e2.keys('gg')
     eq(e2.rows(2), ['first', 'line 0'], 'index restored')
 
 def t_unclean():
+    import copy
+    from harness import settle
     d = Drive()
     d.put_seq(NAME('u'), P('a\rb\r'))
     e = Ed(d)
     e.open('u')
     e.keys('dd')
-    from harness import settle
-    settle(e)                   # REU: let the dd reach the disk
-    e.keys('ix')
-    # simulate power off in insert mode: never quit; drop the machine
-    e2 = Ed(d)
+    settle(e)                   # the user pauses: the dd reaches the disk
+    e.keys('ix{esc}')           # a change that waits for the next pause
+    # power off before the pause: the cache on disk is the last pause's,
+    # and clean
+    e2 = Ed(copy.deepcopy(d))
     e2.open('u')
-    from harness import reu_active
-    if reu_active(e):
-        eq(e2.rows(2), ['b', '-'], 'REU: state of the last drain')
-    else:
-        check('unclean' in e2.status(), 'unclean cache detected: ' + e2.status())
-    e2.keys(':e!{ret}')
-    eq(e2.rows(3), ['a', 'b', '-'], ':e! rebuilds from seq')
+    eq(e2.rows(2), ['b', '-'], 'state of the last pause')
+    check('unclean' not in e2.status(), 'clean: ' + e2.status())
+    # power off in the middle of the pause's writes: the header was marked
+    # unclean before the first record
+    snap, orig = [], d.write_record
+    def wr(c, data):
+        if len(snap) == 0 and c.rec != 1:
+            snap.append(copy.deepcopy(d))
+        orig(c, data)
+    d.write_record = wr
+    settle(e)
+    del d.write_record
+    d3 = snap[0]
+    d3.__dict__.pop('write_record', None)
+    e3 = Ed(d3)
+    e3.open('u')
+    check('unclean' in e3.status(), 'unclean cache detected: ' + e3.status())
+    e3.keys(':e!{ret}')
+    eq(e3.rows(3), ['a', 'b', '-'], ':e! rebuilds from seq')
 
 def t_edit_other():
     d = Drive()
@@ -416,17 +448,17 @@ def t_scrolling():
     text = ''.join('r%d\r' % i for i in range(100))
     e, d = mk(text)
     e.keys('{ctl-f}')
-    eq(e.peek('topline', 2), 21, 'ctrl-f')
+    eq(e.peek('top_line', 2), 21, 'ctrl-f')
     e.keys('{ctl-b}')
-    eq(e.peek('topline', 2), 0, 'ctrl-b')
+    eq(e.peek('top_line', 2), 0, 'ctrl-b')
     e.keys('{ctl-d}')
-    eq(e.peek('curline', 2), 33, 'ctrl-d (after ctrl-b put the cursor on the last row)')
+    eq(e.peek('cursor_line', 2), 33, 'ctrl-d (after ctrl-b put the cursor on the last row)')
     e.keys('50j')
-    eq(e.peek('curline', 2), 83, '50j')
+    eq(e.peek('cursor_line', 2), 83, '50j')
     e.keys('L')
-    eq(e.peek('curline', 2), e.peek('topline', 2) + 22, 'L')
+    eq(e.peek('cursor_line', 2), e.peek('top_line', 2) + 22, 'L')
     e.keys('H')
-    eq(e.peek('curline', 2), e.peek('topline', 2), 'H')
+    eq(e.peek('cursor_line', 2), e.peek('top_line', 2), 'H')
 
 def t_dG_and_empty():
     e, d = mk('a\rb\rc\r')

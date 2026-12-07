@@ -1,3 +1,21 @@
+# vi64 - a vi-style screen editor for the Commodore 64, with SLICE and SPLICE
+# Copyright (C) 2026  The vi64 authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program (the file COPYING).  If not, see
+# <https://www.gnu.org/licenses/>.
+
 import sys, os, random, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'tools'))
 sys.path.insert(0, os.path.dirname(__file__))
@@ -5,24 +23,55 @@ from test_vi64 import P, NAME, mk, saved, write, check, eq, FAILS
 from harness import Ed, settle, reu_active
 from c64sim import Drive
 
+def under_kernal(e, a, n):
+    """n bytes of the RAM under the KERNAL ROM from address a."""
+    return e.m.under_kernal(a, n)
+
+def under_io(e, a, n):
+    """n bytes of the RAM under the I/O chips from address a."""
+    return e.m.under_io(a, n)
+
+def chain_records(e):
+    """The records of the index's and the free stack's chains, as listed in memory."""
+    out = []
+    for lst, ln in (('INDEX_CHAIN', 'index_chain_len'), ('FREE_CHAIN', 'free_chain_len')):
+        n = e.peek(ln, 2)
+        raw = under_kernal(e, e.sym[lst], 2 * n + 2)
+        recs = [raw[2*i] | raw[2*i+1] << 8 for i in range(n + 1)]
+        check(recs[-1] == 0, 'the %s list ends with a 0' % lst)
+        out += [r for r in recs[:-1] if r]          # (0: no record taken yet)
+    n = e.peek('index_chain_len', 2)
+    counts = [c & 0x3f for c in under_io(e, e.sym['INDEX_COUNTS'], n)]
+    eq(sum(counts), e.peek('total_lines', 2), 'the index records hold every line: %r' % counts[:40])
+    check(all(c <= e.sym['RECORD_ENTRIES'] for c in counts), 'index record counts too big: %r' % counts[:40])
+    return out
+
 def invariants(e, tag):
     m, s = e.m, e.sym
-    nl = e.peek('nlines', 2)
-    idx = [m.mem[s['IDX'] + 2*i] | m.mem[s['IDX'] + 2*i + 1] << 8 for i in range(nl)]
-    fc = e.peek('freecnt', 2)
-    fr = [m.mem[s['FREESTK'] + 2*i] | m.mem[s['FREESTK'] + 2*i + 1] << 8 for i in range(fc)]
-    uv = e.peek('uvalid')
-    uo = e.peek('uold', 2)
-    ul = [m.mem[s['UNDOL'] + 2*i] | m.mem[s['UNDOL'] + 2*i + 1] << 8 for i in range(uo)] if uv else []
-    hwm = e.peek('hwm', 2)
+    nl = e.peek('total_lines', 2)
+    # index and undo entries: a line's first record; bit 15 (LINE_MULTI) says it has more
+    idx = [(m.mem[s['LINE_INDEX'] + 2*i] | m.mem[s['LINE_INDEX'] + 2*i + 1] << 8) & 0x7fff for i in range(nl)]
+    fc = e.peek('free_count', 2)
+    raw = under_io(e, s['FREE_STACK'], 2 * fc)
+    fr = [raw[2*i] | raw[2*i + 1] << 8 for i in range(fc)]
+    uv = e.peek('undo_valid')
+    uo = e.peek('undo_old', 2)
+    raw = under_io(e, s['UNDO_LIST'], 2 * uo)
+    ul = [(raw[2*i] | raw[2*i + 1] << 8) & 0x7fff for i in range(uo)] if uv else []
+    hwm = e.peek('high_water', 2)
     nz = [r for r in idx if r]
     check(len(nz) == len(set(nz)), tag + ': duplicate records in index')
     check(not (set(fr) & set(nz)), tag + ': free record still in index %r' % (set(fr) & set(nz)))
     check(not (set(fr) & set(ul)), tag + ': free record in undo list')
     check(len(fr) == len(set(fr)), tag + ': duplicate in free list')
-    check(all(101 <= r < hwm for r in nz + fr + [u for u in ul if u]), tag + ': record out of range')
+    ch = chain_records(e)
+    check(len(ch) == len(set(ch)), tag + ': duplicate in the chains of the index and free stack')
+    check(not (set(ch) & (set(nz) | set(fr) | set(ul))), tag + ': chain record also used elsewhere %r'
+          % (set(ch) & (set(nz) | set(fr) | set(ul))))
+    lo = s['REC_POOL_FIRST']
+    check(all(lo <= r < hwm for r in nz + fr + ch + [u for u in ul if u]), tag + ': record out of range')
     zero = [i for i, r in enumerate(idx) if r == 0]
-    lb = e.peek('lbline', 2) if e.peek('lbvalid') else None
+    lb = e.peek('line_buf_line', 2) if e.peek('line_buf_valid') else None
     check(all(i == lb for i in zero), tag + ': rec 0 on non-current line %r' % zero)
 
 def t_edge_motions():
@@ -31,7 +80,7 @@ def t_edge_motions():
     write(e)
     eq(saved(d), P('  e\rx\r'), 'd^ from end')
     e.keys('u0w')
-    eq(e.peek('curcol'), 2, 'w from leading blanks')
+    eq(e.peek('cursor_col'), 2, 'w from leading blanks')
     e.keys('d0')
     write(e)
     eq(saved(d), P('indented line here\rx\r'), 'd0')
@@ -39,7 +88,7 @@ def t_edge_motions():
     write(e)
     eq(saved(d), P('indented  here\rx\r'), 'cw with empty text')
     e.keys('0e')
-    eq(e.peek('curcol'), 7, 'e')
+    eq(e.peek('cursor_col'), 7, 'e')
     e.keys('cwXY{esc}')
     write(e)
     eq(saved(d), P('indenteXY  here\rx\r'), 'cw on last char of word')
@@ -71,19 +120,19 @@ def t_goto():
     text = ''.join('%d\r' % i for i in range(1, 51))
     e, d = mk(text)
     e.keys(':25{ret}')
-    eq(e.peek('curline', 2), 24, ':25')
+    eq(e.peek('cursor_line', 2), 24, ':25')
     e.keys(':${ret}')
-    eq(e.peek('curline', 2), 49, ':$')
+    eq(e.peek('cursor_line', 2), 49, ':$')
     e.keys(':0{ret}')
-    eq(e.peek('curline', 2), 0, ':0')
+    eq(e.peek('cursor_line', 2), 0, ':0')
     e.keys('10G')
-    eq(e.peek('curline', 2), 9, '10G')
+    eq(e.peek('cursor_line', 2), 9, '10G')
     e.keys('3gg')
-    eq(e.peek('curline', 2), 2, '3gg')
+    eq(e.peek('cursor_line', 2), 2, '3gg')
     e.keys('5{ret}')
-    eq(e.peek('curline', 2), 7, '5 RETURN')
+    eq(e.peek('cursor_line', 2), 7, '5 RETURN')
     e.keys('3-')
-    eq(e.peek('curline', 2), 4, '3-')
+    eq(e.peek('cursor_line', 2), 4, '3-')
     e.keys('{ctl-g}')
     check('line 5' in e.status(), 'ctrl-g: ' + e.status())
 
@@ -146,7 +195,7 @@ def t_yank_too_big():
     eq(e.rows(1)[0][:4], '0000', 'and can be undone')
     e.keys('40yy')
     e.keys('Gp')
-    eq(e.peek('nlines', 2), 120, '40 lines (5000 bytes) fit in the register')
+    eq(e.peek('total_lines', 2), 120, '40 lines (5000 bytes) fit in the register')
 
 def t_stop_search():
     text = ''.join('line %d\r' % i for i in range(400))
@@ -161,7 +210,7 @@ def t_device_not_present():
     e.open('x')
     check('device not present' in '\n'.join(e.screen()), 'device not present shown')
     e.keys('#9 x{ret}')
-    check(e.peek('havefile') == 1, '#9 selects the drive')
+    check(e.peek('have_file') == 1, '#9 selects the drive')
 
 import copy, math
 
@@ -186,7 +235,7 @@ def t_header_gauge():
     check(h.startswith(' %d free  t ' % d.last_free), 'free blocks and file name at top left: %r' % h)
     check(h.rstrip().endswith('ram 1%'), 'ram gauge top right: %r' % h)
     check(all(c & 0x80 for c in e.m.mem[0x400:0x428]), 'top row reversed')
-    maxl = e.sym['MAXLINES']
+    maxl = e.sym['MAX_LINES']
     n = 1156
     e2, d2 = mk('x\r' * n)
     want = math.ceil(n * 100 / maxl)
@@ -198,19 +247,18 @@ def t_header_gauge():
 def t_flush_on_esc():
     e, d = mk('one\rtwo\r')
     e.keys('ohello{esc}')
-    eq(e.peek('needsync'), 0, 'nothing left in RAM after leaving insert mode')
-    settle(e)
-    eq(d.files[NAME('t.vr')].records[0][13], 1, 'header marked clean on disk')
+    settle(e)                                   # the user pauses
+    eq(e.peek('need_sync'), 0, 'nothing left in RAM after a pause')
+    eq(d.files[NAME('t.vr')].records[0][e.sym['HEADER_CLEAN']], 1, 'header marked clean on disk')
     e2, d2 = snapshot_reopen(d)
     eq(e2.rows(4), ['one', 'hello', 'two', '-'], 'power off after ESC: edit is in the REL file')
     check('unclean' not in e2.status(), 'no unclean warning: ' + e2.status())
-    eq(e2.peek('curline', 2), 1, 'cursor saved too')
+    eq(e2.peek('cursor_line', 2), 1, 'cursor saved too')
     # power off in the middle of an insert: state of the last command mode
     e.keys('oworld')
     e3, d3 = snapshot_reopen(d, e=e)
-    eq(e3.rows(4), ['one', 'hello', 'two', '-'], 'power off mid-insert: last command-mode state')
-    if not reu_active(e):     # REU: nothing was written yet, header still clean
-        check('unclean' in e3.status(), 'mid-insert power off is reported: ' + e3.status())
+    eq(e3.rows(4), ['one', 'hello', 'two', '-'], 'power off mid-insert: the last pause\'s state')
+    check('unclean' not in e3.status(), 'nothing was written yet: header still clean: ' + e3.status())
 
 def t_flush_each_command():
     text = ''.join('line %d\r' % i for i in range(300))
@@ -218,7 +266,8 @@ def t_flush_each_command():
     for cmd in ['x', 'dd', '5j', 'p', 'J', 'u', '{ctl-r}', 'cwnew{esc}', ':s/i/I/g{ret}',
                 'yy3P', 'Gdgg', 'u', '3ia{ret}{esc}', '.', 'ggdG', 'u', ':%s/e/E/{ret}', 'ra', 'R12{esc}']:
         e.keys(cmd)
-        eq(e.peek('needsync'), 0, 'flushed after %s' % cmd)
+        settle(e)                               # the user pauses: it is written
+        eq(e.peek('need_sync'), 0, 'flushed after %s' % cmd)
         e2, d2 = snapshot_reopen(d, e=e)
         cur = buffer_of(e, d, 'cur')
         eq(buffer_of(e2, d2, 'cur'), cur, 'power off after %s keeps the buffer' % cmd)
@@ -228,7 +277,7 @@ def t_flush_before_colon():
     e, d = mk('abc\r')
     e.keys('Axyz{esc}:')
     eq(e.status().rstrip(), ':', 'command line open')
-    eq(e.peek('needsync'), 0, 'flushed before the command line')
+    eq(e.peek('need_sync'), 0, 'flushed before the command line')
     e2, d2 = snapshot_reopen(d)
     eq(e2.rows(1), ['abcxyz'], 'REL file current while typing a : command')
     e.keys('{esc}')
@@ -257,7 +306,7 @@ def t_zz_unmodified():
 def t_too_many_lines():
     from c64sim import Drive
     e0 = Ed(Drive())
-    maxl = e0.sym['MAXLINES']
+    maxl = e0.sym['MAX_LINES']
     d = Drive()
     d.put_seq(NAME('big'), b'\r' * (maxl + 5))
     e = Ed(d)
@@ -267,7 +316,7 @@ def t_too_many_lines():
     d2.put_seq(NAME('full'), b'\r' * maxl)
     e2 = Ed(d2)
     e2.open('full')
-    eq(e2.peek('nlines', 2), maxl, 'exactly MAXLINES lines load')
+    eq(e2.peek('total_lines', 2), maxl, 'exactly MAXLINES lines load')
     e2.keys('{esc}')
     check(' 0 left' in e2.status(), 'countdown at 0: %r' % e2.status())
     e2.keys('o')
@@ -278,7 +327,7 @@ def t_too_many_lines():
 def t_lines_left():
     """status line: 'N left' = lines that can still be added"""
     e, d = mk(''.join('line %d\r' % i for i in range(12)))
-    maxl = e.sym['MAXLINES']
+    maxl = e.sym['MAX_LINES']
     def left():
         w = e.status().split()
         return int(w[w.index('left') - 1])
@@ -301,7 +350,7 @@ def t_lines_left():
     e.keys('j')
     eq(left(), maxl - 18, 'back once the message is gone')
     e, d = mk('x' * 300 + '\rshort\r')    # a file line over 252 bytes
-    eq(e.peek('nlines', 2), 3, 'long file line split in two')
+    eq(e.peek('total_lines', 2), 3, 'long file line split in two')
     eq(left(), maxl - 3, 'it counts twice')
     check('j' in e.status().split('left')[1], 'j marker still shown: %r' % e.status())
 

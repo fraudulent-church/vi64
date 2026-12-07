@@ -1,0 +1,361 @@
+@ VI64 V1 USER MANUAL
+
+vi64 is a vi-style screen editor for SEQ files on the Commodore 64. It shows 40 columns, handles every PETSCII character, and edits through a REL file on the disk, so a file can be far larger than the C64's memory.
+
+Your work is kept in that REL file, the cache. Quit, switch the machine off, come back the next day: the file opens exactly as you left it, unsaved changes and cursor included. The SEQ file itself is only written when you type :w.
+
+# How to read this manual
+
+- <- means the back-arrow key, top left on the keyboard. It is the escape key in vi64.
+- RETURN, DEL, HOME, SPACE, RUN/STOP and the cursor keys are single keys.
+- CTRL+V means: hold CTRL, press V. C=+A and SHIFT+A work the same way.
+- A command such as 3ifoo<- means: press 3, i, type foo, press back-arrow.
+- Examples use drive 8. Use your own drive number.
+
+# Starting
+
+Load and run it like any program:
+
+> LOAD"VI64",8
+> RUN
+
+vi64 uses the drive it was loaded from. The start screen shows the drive, whether an REU was found, and a file: prompt at the bottom. Type one of these and press RETURN:
+
+> readme       open README
+> 3:readme     README on partition 3
+> //dir/:x     a path on a CMD drive
+> #9 readme    README on drive 9
+> #9           switch to drive 9
+> @s:junk      send a disk command
+> @            show the drive status
+
+An empty line, or back-arrow, returns to BASIC. After quitting, RUN starts vi64 again without loading it.
+
+If the SEQ file does not exist you get an empty buffer, and :w creates the file. File names can be up to 16 characters; * ? , and = are not allowed in a name.
+
+With an REU, starting takes a little longer while its cache is cleared: about half a second for 512 KB, about 3 seconds for 16 MB.
+
+# The screen
+
+The top row is a reversed bar:
+
+>  664 free  readme     reu 960  ram 1%
+
+- 664 free is the number of free blocks on the disk or partition. It is read when a file opens, after each :w, and every 5 minutes. A 5-minute read waits until you have not pressed a key for 2 seconds. ? free means the drive did not answer; vi64 tries again 5 minutes later.
+- readme is the file name. On a full bar the end of a long name is cut off.
+- reu 960 only appears with an REU. It counts the free slots in the REU write cache; see the REU chapter.
+- ram 1% is the share of the line index in use: 11,380 lines is 100%.
+
+Rows 2 to 24 show the text. There is no line wrap: a line longer than the screen scrolls sideways when the cursor moves along it.
+
+The bottom row is the status line:
+
+> -- insert --    11379 left  + 12,5
+
+- On the left: a message, or the mode: -- insert -- or -- replace --.
+- 11379 left counts down the lines you can still add before the file is full.
+- + means the buffer has changed since the last :w.
+- j (left of the +) means the cursor line continues into the next one without a CR; see the PETSCII chapter.
+- 12,5 is the ruler: line 12, column 5.
+
+A long message hides the count and the ruler until your next key. Without an REU a reversed star flashes in the top left corner while changes are written to the cache during a pause.
+
+# Modes
+
+vi64 starts in command mode, where letters are commands. i, a, o and the other insert commands switch to insert mode, where letters are text. R switches to replace mode, where typing overwrites. Back-arrow always returns to command mode. A colon opens a command line on the status row; RETURN runs it and back-arrow cancels it.
+
+# Moving around
+
+> h j k l    left down up right
+> cursor     the same, in every mode
+> SPACE DEL  right, left
+> w b e      word forward, back, end
+> W B E      the same for blank-
+>            separated words
+> 0 HOME     start of the line
+> up-arrow   first non-blank character
+> $          end of the line
+> gg         first line
+> G          last line
+> 25G :25    line 25
+> :$         last line
+> H M L      top, middle, bottom of the
+>            screen
+> + RETURN   next line, first non-blank
+> -          previous line
+> fx Fx      to the next x, previous x
+> tx Tx      to just before x
+> ; ,        repeat f or t, either way
+> /text      search forward
+> ?text      search backward
+> n N        next match, previous one
+> * #        next, previous match of
+>            the word under the cursor
+> CTRL+F     forward one screen
+> CTRL+B     back one screen
+> CTRL+D     down half a screen
+> CTRL+U     up half a screen
+> CTRL+E     scroll up one line
+> CTRL+Y     scroll down one line
+
+The up-arrow key is the one next to RESTORE; it stands in for vi's caret, which the C64 does not have.
+
+# Counts
+
+Most commands take a count in front: 5j moves down five lines, 3w three words, 3dd deletes three lines, 2d3w deletes six words. Counts go up to 9999.
+
+# Editing
+
+Inserting text:
+
+> i a        insert before, after the
+>            cursor
+> I A        insert at the start, end
+>            of the line
+> o O        open a new line below,
+>            above
+> R          replace mode: overwrite
+> 3ifoo<-    insert foofoofoo
+> 2obar<-    two new lines, bar, bar
+
+Deleting and changing:
+
+> x X        delete the character under,
+>            before the cursor
+> D          delete to the end of line
+> C          change to the end of line
+> s          change one character
+> S cc       change the whole line
+> r          replace one character;
+>            r RETURN splits the line
+> pound      toggle upper/lower case
+>            and move right
+> J          join this line and the
+>            next
+
+Operators combine with any motion:
+
+> d          delete, e.g. dw d$ dG d2j
+> c          change, e.g. cw c$
+> y          yank (copy), e.g. yw y$
+> dd cc yy   the whole line
+> Y          yank the whole line
+
+Putting, undoing, repeating:
+
+> p P        put after, before; lines
+>            go below or above, words
+>            go inside the line
+> u          undo the last change
+> CTRL+R     redo it
+> .          repeat the last change;
+>            3. repeats with count 3
+
+Other keys:
+
+> CTRL+G     file name, lines, line
+> CTRL+L     redraw the screen
+> ZZ         write if changed, quit
+> ZQ         quit without writing
+
+The pound key toggles case; it stands in for vi's tilde. Undo has one level, as in the original vi: u undoes the last change, and a second u says already at oldest change. A change of more than 512 lines cannot be undone.
+
+The yank register holds 6 KB. If the text does not fit you get yank too big for the register; dd still deletes, but nothing is kept to put back.
+
+# Insert mode
+
+- Back-arrow returns to command mode.
+- RETURN splits the line at the cursor.
+- DEL deletes the character before the cursor. At the start of a line it joins the line to the one above.
+- The cursor keys move. Up and down start a new undo step.
+- Every other key is stored as typed, including colour codes and graphics; see the PETSCII chapter.
+
+A line holds up to 240 characters. Typing past that gives line too long and the extra characters are not added.
+
+# Search and substitute
+
+/text searches forward and ?text backward; n and N repeat the search. The search is for the literal text and is case-sensitive: there are no regular expressions. At the end of the file it continues at the other end and says so on the status line, for example search hit bottom, continuing at top.
+
+> :s/old/new/     first old in this line
+> :s/old/new/g    every old in the line
+> :%s/old/new/    first in every line
+> :%s/old/new/g   every one in the file
+
+After a :%s the status line reports, for example, 40 substitutions on 40 lines. RUN/STOP interrupts a search or a :%s; lines already changed stay changed.
+
+# Files and the command line
+
+> :w            write the SEQ file
+> :w other      write a copy as OTHER
+> :wq :x ZZ     write and quit
+> :q            quit
+> :q! ZQ        quit without writing
+> :e name       edit another file
+> :e! name      the same, even with
+>               unsaved changes
+> :e!           go back to the saved
+>               SEQ file
+> :25 :$        go to line 25, the end
+> :@cmd         close the file, then
+>               send a disk command
+
+:w replaces the existing file using the drive's @: command, so there is never a second copy. :w other also replaces OTHER if it exists, without asking.
+
+:q and :e name refuse with no write since last change (add !) when the buffer has changed. Nothing is lost if you add the !: your changes stay in the cache and come back when you open the file again. Only :e! with no name throws them away and reloads the SEQ file.
+
+# The cache
+
+For a file NAME, vi64 keeps its cache in a REL file called NAME.VR in the same place. Names longer than 13 characters use the first 10 characters, a tilde, two hex digits and .VR.
+
+- The first time you open a file, vi64 copies it into the cache, one 45-byte record for every 40 characters of a line. The status line shows building cache... while it works.
+- After that, opening reads only the cache header, the whole line order (one record per 20 lines) and the lines on screen. Editing loosens the line order (its records hold 10 to 20 lines); quitting packs it again when that has made it an eighth bigger, showing packing the index... meanwhile.
+- The cache holds everything: the text, unsaved changes, the cursor, the screen position and the modified flag.
+- Quitting never deletes the cache. If the cache is missing, vi64 builds it again from the SEQ file.
+- A REL file with the cache name that belongs to another file, or is not a vi64 cache, is never touched; you get an error instead.
+- vi64 does not notice when the SEQ file is changed by another program. Use :e! to reload it.
+
+Commands never wait for the disk. Without an REU, a changed line waits in the line cache in memory; after 2 seconds without a key, vi64 writes everything that waits to the cache file, and any key stops it until the next pause. Typing a colon writes everything first, and so do :w, quitting, :e and :@. A power cut loses what changed since the last pause; the next open shows the text as it was then. A cut while vi64 was writing is reported as [unclean cache]: carry on, or use :e! to go back to the SEQ file.
+
+A new cache takes 2 blocks; it grows with the file, as the line order and the list of free records take records only when they need them. Deleted lines free their records, and new lines reuse them before the file grows. The cache never gets smaller on disk. To shrink a cache that has grown large, :w the file, then :@s:name.vr, and open the file again.
+
+# PETSCII
+
+Every byte from 0 to 255 can be stored. In insert mode every key except back-arrow, RETURN, DEL, CTRL+V and the cursor keys is stored exactly as typed: colour codes, RVS ON and OFF, CLR and HOME, INST, the F keys, C= and SHIFT graphics and SHIFT+RETURN. Control codes show as reversed characters, as in quote mode.
+
+To store one of the keys that have a job in insert mode, or any byte at all:
+
+> CTRL+V key    store that key: back-
+>               arrow, RETURN, DEL,
+>               a cursor key
+> CTRL+V 065    store byte 65
+> CTRL+V x41    store byte $41
+
+C= and SHIFT together still switch the character set, so PETSCII graphics can be viewed in the upper-case set.
+
+A file line longer than 240 bytes, as in PETSCII art with few RETURNs, is split over several screen lines that are joined without a CR; the status line shows j on all but the last piece. A file that does not end with a RETURN is written back without one. :w gives back exactly the bytes that were read.
+
+# REU
+
+vi64 finds a Commodore REU (1700, 1764, 1750) or a compatible one of up to 16 MB and uses it as a disk cache. The start screen shows what it found, for example reu 512k: 256k read + 256k write. REUs under 128 KB are not used, and anything already in the REU, such as a RAM disk, is overwritten.
+
+- Half is a read cache: lines you have already seen come back from the REU instead of the drive.
+- Half is a write cache: changes go into the REU at once, so commands never wait for the disk.
+- Write-behind: after 2 seconds without a key, and with nothing in the keyboard buffer, vi64 writes the waiting changes to the disk, oldest first. Any key stops it at once; it carries on at the next pause.
+- Typing a colon writes everything to the disk first, with a writing to disk count on the status line. So do :w, quitting and :e. :e! throws away what is waiting.
+- reu n in the top bar is the number of free slots in the write cache. It drops as you change lines and climbs back as they are written. When it is back at its full number everything is on the disk: 192 for 128 KB, 960 for 512 KB, 4032 for 2 MB, 8192 for 8 MB and up. At 0 the cache is full, and each further change waits for the disk.
+- The REU is memory too: a power cut loses whatever had not been written yet. Wait for the full number before switching off.
+
+# Disk commands
+
+Disk commands run only when no file is open, so a command can never catch the cache half-written. At the file: prompt, type @ followed by the command:
+
+> @s:oldfile      scratch a file
+> @r:new=old      rename a file
+> @i              initialise
+> @v              validate
+> @cp3            CMD: partition 3
+> @cd//letters    CMD: directory
+> @               drive status only
+
+The drive's answer appears above the prompt, for example 01, files scratched,01,00, and the prompt comes back for the next command. After @cp or @cd the next file name is looked up in the new partition or directory.
+
+While editing, :@cmd first writes everything to the cache and closes the file, then sends the command at the file prompt. Your changes stay in the cache; type the file name again to carry on. :@ on its own just closes the file. If the cache cannot be written, for example because the disk is full or write-protected, :@ is refused and the file stays open.
+
+After @uj or @ui the drive resets and does not answer for a moment; vi64 asks again for up to 5 seconds.
+
+# Limits
+
+> lines in a file     11380
+> characters a line   240
+> file name           16
+> count               9999
+> undo                1 level, at
+>                     most 512 lines
+> yank register       6 KB
+
+Keep an eye on the free blocks: without an REU, lines can be lost if the disk fills up while you edit.
+
+There is no visual mode, no named registers, no marks, no macros, no :set and no regular expressions.
+
+# How big a file you can edit
+
+The cache takes a 45-byte record for every 40 characters of a line, at least one per line, and one more record per 20 lines for the line order. On small disks the space runs out first; on a CMD native partition the 11,380-line limit comes first. Lines you can edit, by line length:
+
+> drive          40ch   80ch  240ch
+> 1541, D64      1294    659    222
+> 1571, D71      2595   1320    444
+> 1581, D81      6188   3145   1060
+> CMD native    11380  11380  11380
+
+In kilobytes of text:
+
+> drive          40ch   80ch  240ch
+> 1541, D64      52 K   52 K   52 K
+> 1571, D71     104 K  104 K  104 K
+> 1581, D81     248 K  249 K  249 K
+> CMD native    456 K  900 K  2.7 M
+
+The figures are the most that fits on an empty disk or partition with only the file on it, and leave room for :w, which writes the new file before the drive deletes the old one. Leave some blocks to spare.
+
+- CMD native: a full 11,380-line file needs a partition of about 1.5 MB for 40-character lines, 2.9 MB for 80 and 8.6 MB for 240.
+- A change to many lines keeps the old lines for undo, up to 512, until the next change. On a nearly full disk a big :%s can run out of room even though the file fits.
+- An REU changes the speed, not these figures.
+
+# Slice and splice
+
+Two small programs on the vi64 disk cut a big SEQ file into parts and join the parts back together. Use them to edit a file that is too long for vi64, or too big for the disk, one part at a time.
+
+> LOAD"SLICE",8
+> RUN
+> file to slice: notes
+> parts on:
+> lines per part: 300
+
+- SLICE cuts NOTES into NOTES01, NOTES02 and so on, 300 lines each. The last part gets what is left. Each part is listed with its lines as it is written.
+- SPLICE asks for the file to make and joins NOTES01, NOTES02 ... into NOTES, up to the first number that is missing.
+
+Names work as in vi64: 3:notes, //dir/:notes, #9 notes. An empty line or <- returns to BASIC.
+
+The parts on: question says where the parts are. The whole file stays where you named it.
+
+> RETURN     next to the file
+> #9         on drive 9
+> 3:         partition 3, same drive
+> #9 3:      drive 9, partition 3
+> #9 ch      drive 9, parts CH01 ...
+
+The file's name can have 16 characters, the parts' name 14, so the parts fit in 16. A file name of 15 or 16 characters needs a parts name, such as ch.
+
+SLICE copies the bytes unchanged and cuts after every 300th RETURN, so SPLICE gives back exactly the file you started with. A file can have at most 99 parts. If it might need more, SLICE counts the lines first. When 99 parts are too few, it tells you the smallest number of lines per part that fits and asks again.
+
+If old parts exist, SLICE lists them and asks before going on. They are replaced, and old parts above the new last one are deleted, so SPLICE never joins a stale part. Check the list: your own file called NOTES07 would be on it.
+
+SPLICE writes to splice.tmp, next to NOTES, and renames it to NOTES only at the end, so RUN/STOP or a full disk leaves NOTES as it was. If NOTES exists, SPLICE asks before replacing it. A part that does not end with RETURN gets one, except the last.
+
+Both programs check vi64's caches first:
+
+- If a file they would read, replace or delete has unsaved edits in its cache, they stop before writing anything and name it. Open it in vi64 and :w to keep the edits, or :e! to drop them.
+- The cache of a file they replace or delete is scratched, so vi64 builds a fresh one from the new text.
+
+RUN/STOP stops either program. SLICE then deletes the part it was writing: run it again.
+
+On a small disk, free a part's cache when you have finished with it: :w, then :@s:notes01.vr
+
+# Quick reference
+
+> MOVE  h j k l w b e 0 $ gg G H M L
+>       f t ; , / ? n N * # CTRL+FBDU
+> EDIT  i a I A o O R x X D C s S r J
+>       d c y + motion, dd cc yy Y
+>       p P u CTRL+R . pound
+> FILE  :w :w x :wq :x ZZ :q :q! ZQ
+>       :e x :e! x :e! :25 :$
+> SUB   :s/a/b/g :%s/a/b/g
+> DISK  :@cmd, or @cmd at file:
+> PARTS SLICE and SPLICE programs
+> KEYS  back-arrow = escape
+>       CTRL+V = store any key
+
+# License
+
+vi64, SLICE and SPLICE: copyright (C) 2026 the vi64 authors. They are free software: you can redistribute them and change them under the terms of the GNU General Public License, version 3 or (at your option) any later version. They come with NO WARRANTY. The full license is in the file COPYING that comes with the source.
